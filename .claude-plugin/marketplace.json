@@ -1,0 +1,11 @@
+{
+  "name": "tripline",
+  "owner": { "name": "utsabpanta" },
+  "plugins": [
+    {
+      "name": "tripline",
+      "source": "./plugin",
+      "description": "Find the bugs your tests would miss and write tests that provably catch them, inside your Claude Code session."
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "tripline",
+  "version": "0.1.0",
+  "description": "Mutation-guided test hardening: tripline finds code changes your tests don't notice, you write tests for them, tripline proves each test catches them.",
+  "license": "MIT"
+}

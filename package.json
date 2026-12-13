@@ -1,0 +1,32 @@
+{
+  "name": "tripline-monorepo",
+  "private": true,
+  "type": "module",
+  "description": "Mutation-guided test hardening on the Claude Code you already have.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "nx run-many -t build",
+    "test": "nx run-many -t test",
+    "typecheck": "nx run-many -t typecheck",
+    "lint": "eslint .",
+    "check": "npm run lint && nx run-many -t build typecheck test && npm run demo:check",
+    "demo": "node packages/cli/dist/bin.js demo",
+    "demo:check": "node packages/cli/dist/bin.js demo --check",
+    "graph": "nx graph"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "nx": "^24.1.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

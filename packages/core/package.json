@@ -1,0 +1,25 @@
+{
+  "name": "@tripline/core",
+  "version": "0.1.0",
+  "description": "tripline's engine: scope, mutation-test, harden with Claude Code, verify, report.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.spec.json",
+    "test": "vitest run --dir test"
+  },
+  "dependencies": {
+    "@tripline/agent": "0.1.0",
+    "@tripline/mutate": "0.1.0"
+  }
+}

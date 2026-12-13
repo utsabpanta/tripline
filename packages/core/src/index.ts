@@ -1,0 +1,10 @@
+export { run, makeRunner, TriplineError, VERSION, type RunOptions, type RunReport, type RunEvent, type Scope, type SavedSurvey } from "./run.js";
+export { verifyTestFile, type VerifyResult } from "./verify.js";
+export { hardenFile, commandPrefixes, type FileResult, type AttemptRecord } from "./harden.js";
+export { loadConfig, detectTestCommands, testFileFor, DEFAULT_EXCLUDE, type TriplineConfig, type AgentConfig, type RunnerName } from "./config.js";
+export { renderMarkdown } from "./report.js";
+export { initialPrompt, feedbackPrompt, parseEquivalentClaims, SYSTEM_PROMPT } from "./prompts.js";
+export { globToRegExp, matchesAny } from "./glob.js";
+export { runCommand, withFile } from "./exec.js";
+export { listProjectFiles, changedLines, isGitRepo } from "./files.js";
+export { Workspace, WorkspacePool } from "./workspace.js";

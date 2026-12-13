@@ -1,0 +1,24 @@
+{
+  "name": "@tripline/mutate",
+  "version": "0.1.0",
+  "description": "A small, dependency-light mutation engine for TypeScript and JavaScript.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.spec.json",
+    "test": "vitest run --dir test"
+  },
+  "dependencies": {
+    "typescript": "~5.9.3"
+  }
+}

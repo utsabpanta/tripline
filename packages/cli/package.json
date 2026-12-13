@@ -1,0 +1,43 @@
+{
+  "name": "tripline",
+  "version": "0.1.0",
+  "description": "Find the bugs your tests would miss, and have Claude Code write the tests that catch them. Every new test is proven by mutation testing. No API key.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "tripline": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "keywords": ["mutation-testing", "testing", "claude-code", "claude-agent-sdk", "test-generation", "agentic", "ci"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-demo.mjs",
+    "typecheck": "tsc -p tsconfig.spec.json",
+    "test": "vitest run --dir test"
+  },
+  "dependencies": {
+    "@tripline/agent": "0.1.0",
+    "@tripline/core": "0.1.0",
+    "@tripline/mutate": "0.1.0",
+    "commander": "^15.1.0",
+    "picocolors": "^1.1.1"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": ">=0.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    }
+  }
+}

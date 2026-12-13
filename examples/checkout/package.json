@@ -1,0 +1,14 @@
+{
+  "name": "checkout-example",
+  "private": true,
+  "type": "module",
+  "description": "A tiny checkout module with 100% line coverage and tests that barely check anything. tripline's demo project.",
+  "scripts": {
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "tripline": {
+    "testCommand": "node --test \"src/**/*.test.ts\"",
+    "testFileCommand": "node --test {file}",
+    "stability": 2
+  }
+}
