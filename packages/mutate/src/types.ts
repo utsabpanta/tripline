@@ -12,9 +12,13 @@ export type MutatorName =
   | "ArrayDeclaration"
   | "ObjectLiteral"
   | "MethodExpression"
-  | "BlockStatement";
+  | "BlockStatement"
+  | "NumericLiteral"
+  | "TemplateLiteral"
+  | "CallRemoval";
 
-export const ALL_MUTATORS: readonly MutatorName[] = [
+/** What `survey` and `run` use unless told otherwise. */
+export const DEFAULT_MUTATORS: readonly MutatorName[] = [
   "ArithmeticOperator",
   "EqualityOperator",
   "LogicalOperator",
@@ -29,6 +33,12 @@ export const ALL_MUTATORS: readonly MutatorName[] = [
   "MethodExpression",
   "BlockStatement",
 ];
+
+/**
+ * Every mutator. `check` uses them all: it decides whether a test is worth keeping, so a kind
+ * of bug it can't plant is a good test it would reject.
+ */
+export const ALL_MUTATORS: readonly MutatorName[] = [...DEFAULT_MUTATORS, "NumericLiteral", "TemplateLiteral", "CallRemoval"];
 
 /**
  * One small, deliberate bug: replace `original` (the text between `start` and `end`
