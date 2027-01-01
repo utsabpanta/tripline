@@ -53,10 +53,12 @@ interface Verification {
   passedRuns: number;
   failureOutput?: string;
   killed: Set<string>;
+  /** Mutants the test file caught before, and this version doesn't. */
+  lost: Mutant[];
 }
 
 /** Check a candidate test file: green on unmodified code `stability` times, then red against each mutant. */
-async function verify(deps: HardenDeps, ctx: PromptContext, content: string, survivors: readonly Mutant[]): Promise<Verification> {
+async function verify(deps: HardenDeps, ctx: PromptContext, content: string, survivors: readonly Mutant[], keep: readonly Mutant[] = []): Promise<Verification> {
   const { config, verifyPool, testTimeoutMs } = deps;
   const command = withFile(config.testFileCommand, ctx.testFile);
   const sources = new Map([[ctx.sourceFile, ctx.source]]);
@@ -81,17 +83,20 @@ async function verify(deps: HardenDeps, ctx: PromptContext, content: string, sur
   });
 
   const killed = new Set<string>();
-  if (clean.passedRuns !== config.stability) return { ...clean, killed };
+  if (clean.passedRuns !== config.stability) return { ...clean, killed, lost: [] };
 
   // Every workspace in the pool needs the candidate test file while mutants run.
   await Promise.all(verifyPool.all.map((ws) => ws.write(ctx.testFile, content)));
+  let lost: Mutant[];
   try {
-    const outcomes = await runMutants(survivors, sources, verifyPool, () => command, testTimeoutMs);
-    for (const o of outcomes) if (isDetected(o.status)) killed.add(o.mutant.id);
+    const outcomes = await runMutants([...survivors, ...keep], sources, verifyPool, () => command, testTimeoutMs);
+    const caught = new Set(outcomes.filter((o) => isDetected(o.status)).map((o) => o.mutant.id));
+    for (const m of survivors) if (caught.has(m.id)) killed.add(m.id);
+    lost = keep.filter((m) => !caught.has(m.id));
   } finally {
     await Promise.all(verifyPool.all.map((ws) => ws.restore(ctx.testFile)));
   }
-  return { ...clean, killed };
+  return { ...clean, killed, lost };
 }
 
 function tail(text: string, lines = 40): string {
@@ -106,6 +111,8 @@ export async function hardenFile(
   deps: HardenDeps,
   ctx: PromptContext,
   survivors: readonly Mutant[],
+  /** Mutants in this file that the suite already catches. */
+  detected: readonly Mutant[] = [],
 ): Promise<FileResult> {
   const { config, runner, agentWorkspace: ws } = deps;
   const attempts: AttemptRecord[] = [];
@@ -116,7 +123,15 @@ export async function hardenFile(
   let previouslyKilled = new Set<string>();
   let lastFailure = "";
 
+  // The test file may be there from an earlier run. What it catches has to stay caught.
+  let keep: Mutant[] = [];
+  if (ctx.testFileExists && detected.length) {
+    const now = await verify(deps, ctx, await ws.read(ctx.testFile), detected);
+    keep = detected.filter((m) => now.killed.has(m.id));
+  }
+
   const visible = (list: readonly Mutant[]) => list.slice(0, config.maxMutantsPerPrompt);
+  const shown = new Set(visible(alive).map((m) => m.id));
   let prompt = initialPrompt(ctx, visible(alive), Math.max(0, alive.length - config.maxMutantsPerPrompt));
 
   for (let n = 1; n <= config.attempts; n++) {
@@ -164,22 +179,22 @@ export async function hardenFile(
 
     let check: Verification | undefined;
     if (content !== undefined && content.trim() !== "") {
-      check = await verify(deps, ctx, content, survivors);
+      check = await verify(deps, ctx, content, survivors, keep);
       record.passedRuns = check.passedRuns;
       record.stable = check.passedRuns === config.stability;
       record.killed = survivors.filter((m) => check?.killed.has(m.id)).map((m) => m.id);
-      if (record.stable && (!best || check.killed.size >= best.killed.size)) best = { content, killed: check.killed };
+      if (record.stable && check.lost.length === 0 && (!best || check.killed.size >= best.killed.size)) best = { content, killed: check.killed };
       if (check.failureOutput) lastFailure = tail(check.failureOutput);
     }
     record.durationMs = Date.now() - startedAt;
     attempts.push(record);
 
-    const killedNow = check && record.stable ? check.killed : new Set<string>();
+    const killedNow = check && record.stable && !check.lost.length ? check.killed : new Set<string>();
     alive = survivors.filter((m) => !killedNow.has(m.id) && !(best?.killed.has(m.id) ?? false));
     deps.onAttempt?.(ctx.sourceFile, record, survivors.length);
 
     const unresolved = alive.filter((m) => !claims.has(m.id));
-    if (unresolved.length === 0 && record.stable) break;
+    if (unresolved.length === 0 && record.stable && !check?.lost.length) break;
     if (!result.ok && !result.sessionId) break; // the agent could not start; another round won't help
     if (n === config.attempts) break;
 
@@ -191,10 +206,13 @@ export async function hardenFile(
       failedOnOriginal: check && check.passedRuns === 0 ? lastFailure : undefined,
       passedRuns: check ? { passed: check.passedRuns, total: config.stability } : undefined,
       discarded,
+      lost: visible(check?.lost ?? []),
       newlyKilled,
       stillAlive: visible(toShow),
+      isNew: (m) => !shown.has(m.id),
       hiddenCount: Math.max(0, toShow.length - config.maxMutantsPerPrompt),
     });
+    for (const m of visible(toShow)) shown.add(m.id);
   }
 
   claims = new Map([...claims].filter(([id]) => survivors.some((m) => m.id === id)));
@@ -209,7 +227,8 @@ export async function hardenFile(
     if (!last) rejectedBecause = "no attempt was made";
     else if (!best && attempts.every((a) => !a.agentOk && a.passedRuns === 0 && a.killed.length === 0)) {
       rejectedBecause = `the agent did not produce a test file (${last.agentError ?? "no error reported"})`;
-    } else if (!best) rejectedBecause = "no candidate passed reliably against the unmodified code";
+    } else if (!best && attempts.some((a) => a.stable)) rejectedBecause = "every candidate dropped something the test file already caught";
+    else if (!best) rejectedBecause = "no candidate passed reliably against the unmodified code";
     else rejectedBecause = "the tests passed but caught none of the surviving mutants";
   }
 

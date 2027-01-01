@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TriplineConfig } from "./config.js";
-import { runCommand } from "./exec.js";
+import { literalGlob, runCommand, shellQuote as quote } from "./exec.js";
 import type { NodeTestLine } from "./node-reporter.js";
 
 export interface TestResult {
@@ -37,10 +37,6 @@ export interface TestRunner {
   run(dir: string, files: readonly string[], timeoutMs: number): Promise<TestRun>;
 }
 
-const quote = (s: string) => {
-  if (/^[\w./:@=-]+$/.test(s)) return s;
-  return process.platform === "win32" ? `"${s.replaceAll('"', '""')}"` : `'${s.replaceAll("'", "'\\''")}'`;
-};
 /** Flags tripline sets itself can't be passed twice. */
 const withoutReporters = (flags: string) => flags.replaceAll("{file}", "").replace(/\s--(test-reporter(-destination)?|reporter|outputFile)(=|\s+)\S+/g, "");
 
@@ -106,8 +102,7 @@ export function testRunnerFor(root: string, config: Pick<TriplineConfig, "testFi
   const node = /^node\b(.*\s--test\b.*)$/.exec(command);
   if (node) {
     const reporter = new URL(import.meta.url.endsWith(".ts") ? "./node-reporter.ts" : "./node-reporter.js", import.meta.url).href;
-    // Node reads file names as globs, and `[id].test.js` is an ordinary name in some frameworks.
-    const literal = (f: string) => quote(f.replace(/[[\]{}*?!()]/g, (c) => (c === "]" ? c : `[${c}]`)));
+    const literal = (f: string) => quote(literalGlob(f));
     const flags = withoutReporters(node[1] as string);
     return runner(
       "node",

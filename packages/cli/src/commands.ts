@@ -6,11 +6,13 @@ import {
   check,
   detectTestCommands,
   isGitRepo,
+  listProjectFiles,
   loadConfig,
   makeRunner,
   renderMarkdown,
   run,
   runCommand,
+  TriplineError,
   verifyTestFile,
   type RunReport,
   type RunnerName,
@@ -41,7 +43,7 @@ export interface RunFlags {
 const int = (v: string | undefined, name: string): number | undefined => {
   if (v === undefined) return undefined;
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 0) throw new Error(`--${name} must be a whole number, got "${v}"`);
+  if (!Number.isInteger(n) || n < 1) throw new TriplineError(`--${name} must be a whole number from 1, got "${v}"`);
   return n;
 };
 
@@ -64,12 +66,17 @@ async function saveReport(root: string, report: RunReport): Promise<string> {
   return rel && !rel.startsWith("..") ? rel : join(dir, "report.md");
 }
 
+function percent(minScore: string): number {
+  const min = Number(minScore);
+  if (!minScore.trim() || !(min >= 0 && min <= 100)) throw new TriplineError(`--min-score must be a percentage from 0 to 100, got "${minScore}"`);
+  return min;
+}
+
 /** Exit code for CI: 1 if the final check failed or the score is under `--min-score`. */
 function exitCode(report: RunReport, minScore: string | undefined): number {
   if (report.finalCheck.ran && !report.finalCheck.passed) return 1;
   if (minScore !== undefined) {
-    const min = Number(minScore);
-    if (Number.isNaN(min)) throw new Error(`--min-score must be a percentage, got "${minScore}"`);
+    const min = percent(minScore);
     if (report.totals.mutants > 0 && report.totals.scoreAfter * 100 < min) {
       process.stderr.write(pc.red(`\nMutation score ${Math.round(report.totals.scoreAfter * 100)}% is under --min-score ${min}%.\n`));
       return 1;
@@ -80,6 +87,7 @@ function exitCode(report: RunReport, minScore: string | undefined): number {
 
 async function execute(paths: string[], flags: RunFlags, surveyOnly: boolean): Promise<number> {
   const root = resolve(flags.cwd ?? ".");
+  if (flags.minScore !== undefined) percent(flags.minScore);
   const printer = progressPrinter();
   const report = await run({
     root,
@@ -156,7 +164,7 @@ export async function doctorAction(flags: { live?: boolean; cwd?: string }): Pro
     const { stdout } = await exec(bin, ["--version"], { timeout: 20_000 });
     ok(`Claude Code ${stdout.trim()}`);
   } catch {
-    bad(`Claude Code not found (${bin})`, "Install it and sign in the way your company set up. tripline uses that login and never reads credentials.");
+    process.stdout.write(`${pc.yellow("·")} Claude Code not found (${bin}). You only need it for tripline run\n`);
   }
 
   process.stdout.write(`${pc.dim(`  running ${config.testCommand} ...`)}\n`);
@@ -194,7 +202,8 @@ export async function initAction(flags: { cwd?: string }): Promise<number> {
     process.stdout.write(`${pc.yellow("·")} tripline.config.json already exists\n`);
   } catch {
     const detected = detectTestCommands(pkg);
-    const config = { ...detected, include: ["src/**/*.{ts,tsx,js,jsx,mts,mjs}"] };
+    const hasSrc = (await listProjectFiles(root)).some((f) => f.startsWith("src/"));
+    const config = { ...detected, ...(hasSrc ? { include: ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"] } : {}) };
     await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`);
     process.stdout.write(`${pc.green("✓")} wrote tripline.config.json (tests: ${detected.testCommand})\n`);
   }

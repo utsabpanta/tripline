@@ -1,4 +1,4 @@
-export { run, makeRunner, TriplineError, VERSION, type RunOptions, type RunReport, type RunEvent, type Scope, type SavedSurvey } from "./run.js";
+export { run, makeRunner, VERSION, type RunOptions, type RunReport, type RunEvent, type Scope, type SavedSurvey } from "./run.js";
 export { check, type CheckOptions, type CheckEvent, type CheckReport, type CheckFinding, type EarnedTest, type UndecidedTest, type TestRef } from "./check.js";
 export { verifyTestFile, type VerifyResult } from "./verify.js";
 export { hardenFile, commandPrefixes, type FileResult, type AttemptRecord } from "./harden.js";
@@ -6,6 +6,7 @@ export { loadConfig, detectTestCommands, testFileFor, DEFAULT_EXCLUDE, type Trip
 export { renderMarkdown } from "./report.js";
 export { initialPrompt, feedbackPrompt, parseEquivalentClaims, SYSTEM_PROMPT } from "./prompts.js";
 export { globToRegExp, matchesAny } from "./glob.js";
+export { TriplineError } from "./errors.js";
 export { runCommand, withFile } from "./exec.js";
 export { listProjectFiles, changedLines, isGitRepo } from "./files.js";
 export { Workspace, WorkspacePool } from "./workspace.js";

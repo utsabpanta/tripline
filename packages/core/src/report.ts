@@ -25,6 +25,7 @@ export function renderMarkdown(r: RunReport): string {
     `| Writes outside the test file, discarded | ${t.discardedWrites} |`,
     "",
   );
+  if (r.survey.skipped) lines.push(`> Only ${t.mutants} of ${t.mutants + r.survey.skipped} mutants were tried, so the score covers those alone.`, "");
   if (r.finalCheck.ran && !r.finalCheck.passed) {
     lines.push("> **Nothing was written.** The full suite failed with the new tests added together:", "", "```", r.finalCheck.output ?? "", "```", "");
   }

@@ -3,9 +3,10 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Mutant } from "@tripline/mutate";
 import { loadConfig, type TriplineConfig } from "./config.js";
+import { TriplineError } from "./errors.js";
 import { runCommand, withFile } from "./exec.js";
 import { listProjectFiles } from "./files.js";
-import { TriplineError, type SavedSurvey } from "./run.js";
+import { toRootPath, type SavedSurvey } from "./run.js";
 import { isDetected, runMutants } from "./survey.js";
 import { makeTempRoot, Workspace, WorkspacePool } from "./workspace.js";
 
@@ -29,24 +30,27 @@ export async function verifyTestFile(
   options: { source?: string; config?: Partial<TriplineConfig> } = {},
 ): Promise<VerifyResult> {
   const config = await loadConfig(root, options.config);
+  testFile = toRootPath(root, testFile);
+  const content = await readFile(join(root, testFile), "utf8").catch(() => {
+    throw new TriplineError(`There's no test file ${testFile} in ${root}.`);
+  });
   let saved: SavedSurvey;
   try {
     saved = JSON.parse(await readFile(join(root, ".tripline", "survey.json"), "utf8")) as SavedSurvey;
   } catch {
     throw new TriplineError("No survey found. Run `tripline survey` first.");
   }
-  const wanted = options.source?.replace(/^\.\//, "");
+  const wanted = options.source && toRootPath(root, options.source);
   const survivors = saved.survivors.filter((m) => !wanted || m.file === wanted);
   const sources = new Map<string, string>();
   for (const m of survivors) {
     if (sources.has(m.file)) continue;
-    const text = await readFile(join(root, m.file), "utf8");
-    if (createHash("sha1").update(text).digest("hex") !== m.sourceHash) {
+    const text = await readFile(join(root, m.file), "utf8").catch(() => undefined);
+    if (text === undefined || createHash("sha1").update(text).digest("hex") !== m.sourceHash) {
       throw new TriplineError(`${m.file} changed since the last survey. Run \`tripline survey\` again.`);
     }
     sources.set(m.file, text);
   }
-  const content = await readFile(join(root, testFile), "utf8");
   const files = (await listProjectFiles(root)).filter((f) => f !== testFile);
   const tmp = await makeTempRoot();
   const pool = await WorkspacePool.create(config.concurrency, () => Workspace.create(root, files, config.linkDirs, tmp));
