@@ -13,9 +13,9 @@ Node 22.18 or newer is needed (the example project uses Node's built-in TypeScri
 
 ## Where things live
 
-- `packages/mutate`: mutators. A new mutator needs a case in `src/mutator.ts`, a name in `src/types.ts`, and tests showing both what it changes and what it must leave alone.
+- `packages/mutate`: mutators. A new mutator needs a case in `src/mutator.ts`, a name in `src/types.ts` (adding it to `DEFAULT_MUTATORS` moves everyone's score), and tests showing both what it changes and what it must leave alone.
 - `packages/agent`: how tripline talks to Claude Code. The permission policy in `src/policy.ts` is security-relevant; changes need tests in `test/policy.test.ts`.
-- `packages/core`: workspaces, the survey, the hardening loop and verification. `test/run.test.ts` runs the whole pipeline on a small project with a scripted agent.
+- `packages/core`: workspaces, the survey, the hardening loop and verification. `test/run.test.ts` runs the whole pipeline on a small project with a scripted agent. `src/check.ts` gathers what `tripline check` needs and `src/judge.ts` decides; the decisions have no I/O in them, so test them there.
 - `packages/cli`: commands and the demo. If you change the engine's behavior, `demo --check` tells you whether the demo still tells the same story.
 
 ## Principles

@@ -90,6 +90,7 @@ npx tripline doctor            # Node, git, Claude Code, and a green test comman
 npx tripline survey src/       # see which bugs your tests would miss; no agent involved
 npx tripline run src/billing   # write the missing tests
 npx tripline run --since origin/main --dry-run   # just this branch, write nothing
+npx tripline check             # judge the tests an agent wrote in this branch; no agent involved
 ```
 
 > **Not on npm yet.** Until the first release, build from source: `git clone https://github.com/utsabpanta/tripline && cd tripline && npm ci && npm run build && npm link ./packages/cli`, then use `tripline` in place of `npx tripline`.
@@ -120,6 +121,52 @@ tripline reads `tripline.config.json` or `package.json#tripline`. `npx tripline 
 | `agent.model` | your Claude Code default | Model passed to Claude Code. |
 
 Skip code with `// tripline-disable-next-line`, `// tripline-disable-line` or `// tripline-disable-file`.
+
+## Check the tests an agent wrote
+
+`survey` and `run` find tests you're missing. `tripline check` looks at the tests a change adds or edits, and asks whether they're worth having. Agents like to add a new file of tests next to the one that already covers the code, write checks that can't fail, or edit an expected result until the suite is green.
+
+```console
+$ npx tripline check
+
+5 test problems to fix
+
+For whoever wrote the tests
+  src/pricing.weekly.test.ts:8  "weekly discount > quote is a function"
+      No mutant makes it fail, and it passes without the change.
+      Delete it, or check a result that would be wrong if the code were.
+  src/pricing.weekly.test.ts:30  "weekly discount > a 2-day rental has no discount"
+      Everything it catches was already caught by "charges by the day".
+      Delete it. If the change adds a case, put that case in "charges by the day" (src/pricing.test.ts:7).
+  …
+
+New, and worth having
+  + src/pricing.weekly.test.ts:18  "weekly discount > takes 10% off a 10-day rental"
+      the only test that fails without this change
+      "charges by the day" catches much of the same. Could this be one more case there?
+```
+
+It works like `survey`, but records which test catches which mutant, then judges each test by what only it catches:
+
+| It finds | Who settles it |
+| --- | --- |
+| A new test that no mutant can break | whoever wrote it |
+| A new test that catches only what existing tests already catch, with the one to update instead | whoever wrote it |
+| New tests that repeat each other | whoever wrote it |
+| A changed, skipped or deleted test that used to catch a mutant nothing catches now | whoever wrote it |
+| An old test that fails on the new code, because its expected result was edited or it was removed | a person |
+| Old tests that can't run any more, such as after a rename | a person |
+| A test, new or deleted, that runs code tripline can't follow or may not mutate, such as a command | a person |
+
+To find edited expectations, it runs the **old** tests against the **new** code, so a changed answer can't hide in a long diff. Renaming and moving tests is fine.
+
+It compares with `origin/main` unless you say `--since`, and includes uncommitted work. It exits with 0 when there's nothing to do, 1 when tests need fixing, 3 when only a person can decide, and 2 when tripline couldn't run. It works on copies and doesn't change your files, though Vitest keeps its usual cache in `node_modules`.
+
+- **Limits.** It reads results test by test, which works for `node --test` and Vitest so far. It tries up to 200 mutants (`--max-mutants`), changed lines first, and takes about your suite's time multiplied by that number, divided by `concurrency`. If it can't try them all, or some of them hang, it says so instead of calling a test useless.
+- **Which files are tests.** Anything named `*.test.*` or `*.spec.*` or kept in `__tests__`, and with `node --test` also the other names Node runs, if the file imports `node:test`.
+- **Tests made in a loop.** Rows of `test.each` and the like have no name of their own in the code. They can be found worth having, but never useless.
+- **It can be wrong.** A test can matter for a reason no mutant shows, like a promise in a public API. Put `// tripline: keep <reason>` above it, and the decision goes to a person.
+- **Three more mutators.** `check` also moves whole numbers by one, takes one value out of a template string, and leaves out calls. `survey` and `run` keep their usual 13, so existing scores don't move. Add `NumericLiteral`, `TemplateLiteral` or `CallRemoval` to `mutators` to use them there too.
 
 ## Use it inside Claude Code
 
@@ -179,7 +226,7 @@ An [Nx](https://nx.dev) monorepo in strict TypeScript.
 | --- | --- |
 | [`packages/mutate`](packages/mutate) | Mutant generation on the TypeScript AST, diff scoping, Stryker report import |
 | [`packages/agent`](packages/agent) | Claude Code runners (CLI and Agent SDK) and the write-permission policy |
-| [`packages/core`](packages/core) | Workspaces, survey, the hardening loop, verification, reports |
+| [`packages/core`](packages/core) | Workspaces, survey, the hardening loop, verification, `check`, reports |
 | [`packages/cli`](packages/cli) | The `tripline` command and the demo |
 | [`plugin`](plugin) | Claude Code plugin with the `/tripline:harden` command |
 | [`examples/checkout`](examples/checkout) | The demo project: 100% line coverage, 36% mutation score |

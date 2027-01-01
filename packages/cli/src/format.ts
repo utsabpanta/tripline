@@ -1,4 +1,4 @@
-import type { RunEvent, RunReport } from "@tripline/core";
+import type { CheckEvent, RunEvent, RunReport } from "@tripline/core";
 import pc from "picocolors";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -8,7 +8,7 @@ const short = (s: string, n = 48) => {
 };
 
 export interface Printer {
-  event(e: RunEvent): void;
+  event(e: RunEvent | CheckEvent): void;
   done(): void;
 }
 

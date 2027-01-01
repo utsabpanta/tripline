@@ -2,7 +2,7 @@
 import { VERSION, TriplineError } from "@tripline/core";
 import { Command, Option } from "commander";
 import pc from "picocolors";
-import { demoAction, doctorAction, initAction, runCommandAction, surveyCommandAction, verifyCommandAction } from "./commands.js";
+import { checkCommandAction, demoAction, doctorAction, initAction, runCommandAction, surveyCommandAction, verifyCommandAction } from "./commands.js";
 
 const program = new Command()
   .name("tripline")
@@ -35,6 +35,16 @@ scoped(program.command("survey").description("mutation-test only: show which bug
 );
 
 program
+  .command("check")
+  .description("judge the tests in this branch: which are useless, which got weaker, which expectations changed (no agent)")
+  .option("--since <ref>", "what this work branched from (default: origin/main, or main)")
+  .option("--max-mutants <n>", "test at most this many mutants, changed lines first", "200")
+  .option("--concurrency <n>", "parallel test workspaces")
+  .option("--cwd <dir>", "project root", ".")
+  .option("--json", "print the report as JSON on stdout")
+  .action(async (flags) => exit(await checkCommandAction(flags)));
+
+program
   .command("verify")
   .description("check a test file against the last survey: green on unmodified code, red on each mutant")
   .argument("<testFile>")
@@ -63,6 +73,9 @@ program
   .option("--check", "fail unless the result matches what the demo should produce (for CI)")
   .option("--json", "print the report as JSON")
   .action(async (flags) => exit(await demoAction(flags)));
+
+// Leave through the front door when stopped, so commands still running and temporary folders go too.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(130));
 
 function exit(code: number): void {
   process.exitCode = code;
