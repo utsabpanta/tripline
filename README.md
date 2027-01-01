@@ -107,7 +107,7 @@ flowchart LR
 1. **Scope.** Whole folders, or only the lines changed since a git ref (`--since origin/main`), so a pull request takes minutes, not hours.
 2. **Mutate.** 13 mutators work on the TypeScript syntax tree: boundaries (`<` → `<=`), operators, conditions, booleans, strings, arrays, objects, method swaps (`some` ↔ `every`, `Math.min` ↔ `Math.max`) and function bodies. Types, imports and logging aren't touched.
 3. **Survey.** Your own test command runs against each mutant in parallel throwaway copies of the project, with `node_modules` linked rather than copied. Your working tree is never modified during the run.
-4. **Harden.** For each file with survivors, Claude Code gets the source, the existing tests' style, and a diff for each survivor. It may read anything, write exactly one file (`pricing.tripline.test.ts`), and run only your test command on it. Every other tool call is refused.
+4. **Harden.** For each file with survivors, Claude Code gets the source, the existing tests' style, and a diff for each survivor. It may read anything, write exactly one file (`pricing.tripline.test.ts`), and run only your test command on it. Every other tool call is refused, unless your own Claude Code settings already allow it. Connected services (MCP servers) are left out.
 5. **Verify.** tripline runs the new test file on the unmodified code `stability` times (default 3), then against every survivor. What's still alive goes back to the same Claude session for another round (default 3 rounds).
 6. **Write.** The accepted test files run together with your whole suite one last time. Only then is anything written to your project.
 
@@ -121,7 +121,7 @@ flowchart LR
 
 ## Settings
 
-Most projects need none. tripline reads `tripline.config.json` or `package.json#tripline`. `tripline init` writes one with your test runner detected (Vitest, Jest, Mocha or `node --test`). Any runner works, as long as you tell tripline how to run the whole suite and how to run one file:
+Most projects need none. A setting tripline doesn't know is an error, so a typo can't go unnoticed. tripline reads `tripline.config.json` or `package.json#tripline`. `tripline init` writes one with your test runner detected (Vitest, Jest, Mocha or `node --test`). Any runner works, as long as you tell tripline how to run the whole suite and how to run one file:
 
 ```json
 {
@@ -238,9 +238,9 @@ tripline puts that loop on your own machine and your own Claude Code login.
 
 **Which languages?** JavaScript and TypeScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), with any test runner. `tripline check` needs Vitest or `node --test`.
 
-**Monorepos?** Mostly. Run it from the top folder and name the package, like `tripline survey packages/billing`. Run inside a package, it can't find dependencies that npm installed at the top. When one package imports another by name, its tests load the real code and not the mutant, so bugs that only those tests would catch are listed as missed.
+**Monorepos?** Yes, from the top folder (`tripline survey packages/billing`) or inside a package. Packages that import each other by name are tested against the mutant too, unless they're used through build output such as `dist`. Then a bug that only another package's tests would catch is listed as missed.
 
-**Does it edit my existing tests?** No. It only adds `*.tripline.test.*` files. Rename or merge them as you like.
+**Does it edit my existing tests?** No. It only writes `*.tripline.test.*` files. If one is already there, the new version has to catch everything the old one did. Rename or merge them as you like.
 
 **Can I trust Claude in an unattended run?** tripline's design doesn't require trust. Writes are confined to one file, every result is re-checked by running the tests, and nothing lands unless your full suite passes.
 
@@ -262,6 +262,7 @@ npm ci
 npx nx run-many -t build typecheck test
 npm run lint
 node packages/cli/dist/bin.js demo --check
+npm run e2e   # install tripline in new Vitest, Jest, Mocha and node --test projects and use it
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

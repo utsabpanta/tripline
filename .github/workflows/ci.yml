@@ -29,3 +29,5 @@ jobs:
       - run: npx nx run-many -t build typecheck test
       - name: Demo (offline, asserts the expected result)
         run: node packages/cli/dist/bin.js demo --check
+      - name: Install it in new projects and use it
+        run: npm run e2e
