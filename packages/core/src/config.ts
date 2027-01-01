@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import type { MutatorName } from "@tripline/mutate";
+import { ALL_MUTATORS, type MutatorName } from "@tripline/mutate";
+import { TriplineError } from "./errors.js";
 
 export type RunnerName = "claude-cli" | "agent-sdk";
 
@@ -72,19 +73,70 @@ interface PackageJson {
 }
 
 async function readJson<T>(path: string): Promise<T | null> {
+  const text = await readFile(path, "utf8").catch(() => null);
+  if (text === null) return null;
   try {
-    return JSON.parse(await readFile(path, "utf8")) as T;
-  } catch {
-    return null;
+    return JSON.parse(text) as T;
+  } catch (err) {
+    throw new TriplineError(`${path} isn't valid JSON: ${(err as Error).message}`);
   }
 }
 
-/** Guess test commands from the project's dependencies. */
+const KNOWN: Record<keyof TriplineConfig, "string" | "number" | "list" | "object"> = {
+  testCommand: "string",
+  testFileCommand: "string",
+  include: "list",
+  exclude: "list",
+  testFilePattern: "string",
+  attempts: "number",
+  stability: "number",
+  concurrency: "number",
+  agents: "number",
+  testTimeoutMs: "number",
+  maxMutantsPerPrompt: "number",
+  mutators: "list",
+  linkDirs: "list",
+  agent: "object",
+};
+
+/** A setting that is misspelled or can't work would otherwise be ignored, and a CI gate could pass without testing anything. */
+function validate(config: object): void {
+  const fail = (message: string) => {
+    throw new TriplineError(`Check your tripline settings: ${message}`);
+  };
+  for (const [name, value] of Object.entries(config)) {
+    const kind = KNOWN[name as keyof TriplineConfig];
+    if (!kind && !name.startsWith("$")) fail(`there's no setting called "${name}". The settings are ${Object.keys(KNOWN).join(", ")}.`);
+    if (kind === "string" && (typeof value !== "string" || !value.trim())) fail(`${name} must be text.`);
+    if (kind === "number" && (!Number.isInteger(value) || (value as number) < 1)) fail(`${name} must be at least 1.`);
+    if (kind === "list" && !(Array.isArray(value) && value.every((v) => typeof v === "string"))) fail(`${name} must be a list of text.`);
+    if (kind === "object" && (typeof value !== "object" || !value)) fail(`${name} must be an object.`);
+  }
+  for (const m of (config as Partial<TriplineConfig>).mutators ?? []) {
+    if (!ALL_MUTATORS.includes(m)) fail(`there's no mutator called "${m}". The mutators are ${ALL_MUTATORS.join(", ")}.`);
+  }
+  const runner = (config as Partial<TriplineConfig>).agent?.runner;
+  if (runner !== undefined && runner !== "claude-cli" && runner !== "agent-sdk") fail('agent.runner must be "claude-cli" or "agent-sdk".');
+}
+
+/**
+ * Guess test commands from the project's dependencies. Jest and Mocha are often set up by flags in
+ * the `test` script, so that script is used when all it does is start the runner once.
+ */
 export function detectTestCommands(pkg: PackageJson | null): Pick<TriplineConfig, "testCommand" | "testFileCommand"> {
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
-  if (deps.vitest) return { testCommand: "npx vitest run", testFileCommand: "npx vitest run {file}" };
-  if (deps.jest) return { testCommand: "npx jest", testFileCommand: "npx jest {file}" };
-  if (deps.mocha) return { testCommand: "npx mocha", testFileCommand: "npx mocha {file}" };
+  const script = pkg?.scripts?.test ?? "";
+  // In a monorepo the runner is often installed at the top, so a package only names it in its script.
+  const names = (runner: string) => new RegExp(`(^|[\\s/])${runner}\\b`).test(script);
+  const uses = (runner: string) => names(runner) || runner in deps;
+  const starts = (runner: string) => names(runner) && !/--watch|[;&|]/.test(script);
+  if (uses("vitest")) return { testCommand: "npx vitest run", testFileCommand: "npx vitest run {file}" };
+  if (uses("jest")) {
+    if (starts("jest")) return { testCommand: "npm test --silent", testFileCommand: "npm test --silent -- {file}" };
+    return { testCommand: "npx jest", testFileCommand: "npx jest {file}" };
+  }
+  // Mocha adds a named file to the ones its script lists, so one file runs without the script.
+  if (uses("mocha")) return { testCommand: starts("mocha") ? "npm test --silent" : "npx mocha", testFileCommand: "npx mocha {file}" };
   return { testCommand: pkg?.scripts?.test ? "npm test --silent" : "node --test", testFileCommand: "node --test {file}" };
 }
 
@@ -108,8 +160,7 @@ export async function loadConfig(root: string, overrides: Partial<TriplineConfig
     ...stripUndefined(overrides),
     agent: { runner: "claude-cli", timeoutMs: 15 * 60_000, ...file.agent, ...stripUndefined(overrides.agent ?? {}) },
   };
-  if (merged.attempts < 1) throw new Error("attempts must be at least 1");
-  if (merged.stability < 1) throw new Error("stability must be at least 1");
+  validate(stripUndefined(merged));
   return merged;
 }
 

@@ -24,7 +24,7 @@ function mutantBlock(source: string, m: Mutant): string {
 }
 
 const EQUIVALENT_FOOTER = [
-  "When you are done, end your reply with this JSON block. List a change there only if no input through the module's public behaviour can tell it apart from the original:",
+  "When you are done, end your reply with this JSON block. List a change there only if nothing a real caller could do through the module's public behaviour can tell it apart from the original. There is no need for a test with inputs that make no sense, such as a price of NaN:",
   "```json",
   '{"equivalent": [{"id": "m0000abcd", "reason": "why no input can tell the difference"}]}',
   "```",
@@ -41,7 +41,7 @@ export function initialPrompt(ctx: PromptContext, mutants: readonly Mutant[], hi
     ...mutants.map((m) => mutantBlock(ctx.source, m)),
     hiddenCount > 0 ? `\n(${hiddenCount} more will follow once these are covered.)` : "",
     "",
-    `${ctx.testFileExists ? "Extend" : "Create"} \`${ctx.testFile}\` with tests that pass against the current code and fail if any one of these changes were made.`,
+    `${ctx.testFileExists ? "Extend" : "Create"} \`${ctx.testFile}\` with tests that pass against the current code and fail if any one of these changes were made.${ctx.testFileExists ? " Keep every test that is already in it." : ""}`,
     "",
     "Rules:",
     `- Only create or edit \`${ctx.testFile}\`. Do not change \`${ctx.sourceFile}\` or any other file.`,
@@ -63,8 +63,12 @@ export interface Feedback {
   passedRuns?: { passed: number; total: number };
   discarded: string[];
   noTestFile: boolean;
+  /** Changes the file caught before this round, and no longer does. */
+  lost?: Mutant[];
   newlyKilled: Mutant[];
   stillAlive: Mutant[];
+  /** Which of `stillAlive` the agent hasn't seen before. */
+  isNew?: (m: Mutant) => boolean;
   hiddenCount: number;
 }
 
@@ -80,9 +84,18 @@ export function feedbackPrompt(ctx: PromptContext, fb: Feedback): string {
   } else if (fb.passedRuns && fb.passedRuns.passed < fb.passedRuns.total) {
     parts.push(`The tests passed only ${fb.passedRuns.passed} of ${fb.passedRuns.total} runs against unmodified code. Make them deterministic.`);
   }
+  if (fb.lost?.length) {
+    parts.push(
+      `\`${ctx.testFile}\` used to catch these changes and no longer does, so this version can't be accepted. Bring back the tests you removed or weakened:`,
+      ...fb.lost.map((m) => mutantBlock(ctx.source, m)),
+    );
+  }
   if (fb.newlyKilled.length) parts.push(`These changes are now caught: ${fb.newlyKilled.map((m) => m.id).join(", ")}.`);
   if (fb.stillAlive.length) {
-    parts.push("These changes still pass your tests:", ...fb.stillAlive.map((m) => mutantBlock(ctx.source, m)));
+    const fresh = fb.stillAlive.filter((m) => fb.isNew?.(m));
+    const seen = fb.stillAlive.filter((m) => !fresh.includes(m));
+    if (seen.length) parts.push("Your tests still pass with these changes:", ...seen.map((m) => mutantBlock(ctx.source, m)));
+    if (fresh.length) parts.push("These are the next changes to cover. You haven't seen them before:", ...fresh.map((m) => mutantBlock(ctx.source, m)));
     if (fb.hiddenCount > 0) parts.push(`(${fb.hiddenCount} more after these.)`);
     parts.push(`Strengthen \`${ctx.testFile}\` so it fails for each one, or explain why one cannot be detected.`);
   }

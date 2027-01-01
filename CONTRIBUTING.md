@@ -7,6 +7,7 @@ npm ci
 npx nx run-many -t build typecheck test   # or: npx nx affected -t build typecheck test
 npm run lint
 node packages/cli/dist/bin.js demo --check
+npm run e2e   # install tripline in new Vitest, Jest, Mocha and node --test projects and use it
 ```
 
 Node 22.18 or newer is needed (the example project uses Node's built-in TypeScript support).

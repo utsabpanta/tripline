@@ -18,6 +18,7 @@
     "check": "npm run lint && nx run-many -t build typecheck test && npm run demo:check",
     "demo": "node packages/cli/dist/bin.js demo",
     "demo:check": "node packages/cli/dist/bin.js demo --check",
+    "e2e": "node scripts/e2e.mjs",
     "graph": "nx graph"
   },
   "devDependencies": {

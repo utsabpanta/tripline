@@ -59,8 +59,23 @@ export function runCommand(command: string, cwd: string, timeoutMs: number, env:
   });
 }
 
-/** Fill `{file}` in a command template, or append the file if the template has no placeholder. */
+/** Quote an argument for the shell that runs the command. */
+export function shellQuote(s: string): string {
+  if (/^[\w./:@=-]+$/.test(s)) return s;
+  return process.platform === "win32" ? `"${s.replaceAll('"', '""')}"` : `'${s.replaceAll("'", "'\\''")}'`;
+}
+
+/** Node reads test file names as globs, and `[id].test.js` is an ordinary name in some frameworks. */
+export const literalGlob = (file: string) => file.replace(/[[{}*?!()]/g, (c) => `[${c}]`);
+
+/**
+ * Fill `{file}` in a command template, or append the file if the template has no placeholder.
+ * Node takes the name as a glob and Jest as a regular expression, so it's escaped for them.
+ */
 export function withFile(template: string, file: string): string {
-  const quoted = /^[\w./@-]+$/.test(file) ? file : JSON.stringify(file);
-  return template.includes("{file}") ? template.replaceAll("{file}", quoted) : `${template} ${quoted}`;
+  let name = file;
+  if (/\bnode\b.*\s--test\b/.test(template)) name = literalGlob(file);
+  else if (/\bjest\b/.test(template)) name = file.replace(/[\\^$+?()[\]{}|*]/g, "\\$&");
+  const quoted = shellQuote(name);
+  return template.includes("{file}") ? template.replaceAll("{file}", () => quoted) : `${template} ${quoted}`;
 }

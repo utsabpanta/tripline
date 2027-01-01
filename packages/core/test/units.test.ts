@@ -1,6 +1,7 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { commandPrefixes } from "../src/harden.js";
 import { detectTestCommands, loadConfig, testFileFor } from "../src/config.js";
@@ -30,6 +31,11 @@ describe("config", () => {
   it("detects the test runner from dependencies", () => {
     expect(detectTestCommands({ devDependencies: { vitest: "^5" } }).testFileCommand).toBe("npx vitest run {file}");
     expect(detectTestCommands({ devDependencies: { jest: "^30" } }).testCommand).toBe("npx jest");
+    // Jest and Mocha are often set up by flags in the script.
+    expect(detectTestCommands({ devDependencies: { mocha: "^11" }, scripts: { test: "mocha 'src/**/*.test.js'" } }).testCommand).toBe("npm test --silent");
+    expect(detectTestCommands({ devDependencies: { jest: "^30" }, scripts: { test: "NODE_OPTIONS=--experimental-vm-modules jest" } }).testFileCommand).toBe("npm test --silent -- {file}");
+    expect(detectTestCommands({ scripts: { test: "vitest run --dir test" } }).testFileCommand).toBe("npx vitest run {file}");
+    expect(detectTestCommands({ devDependencies: { jest: "^30" }, scripts: { test: "jest --watch" } }).testCommand).toBe("npx jest");
     expect(detectTestCommands(null).testCommand).toBe("node --test");
   });
 
@@ -41,6 +47,20 @@ describe("config", () => {
     expect(config.stability).toBe(2);
     expect(config.attempts).toBe(3);
     await expect(loadConfig(dir, { attempts: 0 })).rejects.toThrow(/attempts/);
+  });
+
+  it("refuses settings it would otherwise ignore", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tripline-cfg-"));
+    const load = async (text: string) => {
+      await writeFile(join(dir, "tripline.config.json"), text);
+      return loadConfig(dir);
+    };
+    await expect(load("{ oops")).rejects.toThrow(/valid JSON/);
+    await expect(load('{"testComand": "make test"}')).rejects.toThrow(/no setting called "testComand"/);
+    await expect(load('{"mutators": ["Equality"]}')).rejects.toThrow(/no mutator called "Equality"/);
+    await expect(load('{"concurrency": 0}')).rejects.toThrow(/concurrency must be at least 1/);
+    await expect(load('{"include": "src"}')).rejects.toThrow(/include must be a list/);
+    expect((await load('{"$schema": "x", "stability": 2}')).stability).toBe(2);
   });
 });
 
@@ -56,8 +76,12 @@ describe("prompts", () => {
 describe("exec", () => {
   it("substitutes or appends the file", () => {
     expect(withFile("npx vitest run {file}", "a.test.ts")).toBe("npx vitest run a.test.ts");
-    expect(withFile("node {file}", "my tests/a.ts")).toBe('node "my tests/a.ts"');
+    expect(withFile("node {file}", "my tests/a.ts")).toBe(process.platform === "win32" ? 'node "my tests/a.ts"' : "node 'my tests/a.ts'");
     expect(withFile("node --test", "a.test.ts")).toBe("node --test a.test.ts");
+    // Names some frameworks use: a shell would expand one, node and Jest would read the other as a pattern.
+    if (process.platform !== "win32") expect(withFile("npx vitest run {file}", "app/$id.test.ts")).toBe("npx vitest run 'app/$id.test.ts'");
+    expect(withFile("node --test {file}", "app/[id]/a.test.js")).toContain("app/[[]id]/a.test.js");
+    expect(withFile("npx jest {file}", "app/[id]/a.test.js")).toContain("app/\\[id\\]/a.test.js");
     expect(commandPrefixes("npx vitest run {file}")).toEqual(["npx vitest run"]);
   });
 
@@ -70,6 +94,37 @@ describe("exec", () => {
 });
 
 describe("workspace", () => {
+  it("tests a monorepo's own packages through the copies, not the real code", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "tripline-mono-")));
+    const files = { "packages/a/package.json": '{"name":"@m/a","exports":"./a.js"}', "packages/a/a.js": "", "packages/built/package.json": '{"name":"built","main":"dist/x.js"}' };
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await writeFile(join(root, file), text);
+    }
+    await mkdir(join(root, "node_modules/@m/other"), { recursive: true });
+    await mkdir(join(root, "node_modules/left-pad"));
+    await symlink(join(root, "packages/a"), join(root, "node_modules/@m/a"), "junction");
+    await symlink(join(root, "packages/built"), join(root, "node_modules/built"), "junction");
+    const ws = await Workspace.create(root, Object.keys(files), ["node_modules"], await realpath(await mkdtemp(join(tmpdir(), "tripline-ws-"))));
+    const target = (name: string) => realpath(ws.path(`node_modules/${name}`));
+    expect(await target("@m/a")).toBe(ws.path("packages/a"));
+    expect(await target("@m/other")).toBe(join(root, "node_modules/@m/other"));
+    expect(await target("left-pad")).toBe(join(root, "node_modules/left-pad"));
+    // Its build output isn't copied, so the copy couldn't be loaded.
+    expect(await target("built")).toBe(join(root, "packages/built"));
+    await ws.dispose();
+    expect(await readFile(join(root, "packages/a/package.json"), "utf8")).toContain("@m/a");
+
+    // Run inside one package, it still finds what lies above: dependencies and a shared tsconfig.
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    await writeFile(join(root, "tsconfig.base.json"), "{}");
+    const inside = await Workspace.create(join(root, "packages/a"), ["package.json", "a.js"], ["node_modules"], await mkdtemp(join(tmpdir(), "tripline-ws-")));
+    expect(await realpath(inside.path("../../node_modules/left-pad"))).toBe(join(root, "node_modules/left-pad"));
+    expect(await readFile(inside.path("../../tsconfig.base.json"), "utf8")).toBe("{}");
+    await inside.dispose();
+    await expect(readFile(inside.path("../../tsconfig.base.json"))).rejects.toThrow();
+  });
+
   it("notices and undoes changes to files it should not touch", async () => {
     const root = await mkdtemp(join(tmpdir(), "tripline-root-"));
     await mkdir(join(root, "src"));

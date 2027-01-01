@@ -1,6 +1,6 @@
 import { access, cp, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ScriptedRunner, type AgentTask, type Script, type ScriptedTurn } from "@tripline/agent";
 import type { RunReport } from "@tripline/core";
@@ -23,7 +23,9 @@ export async function demoSource(): Promise<string> {
 
 export async function copyDemo(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "tripline-demo-"));
-  await cp(await demoSource(), dir, { recursive: true, filter: (src) => !/node_modules|\.tripline|tripline\.test\./.test(src) });
+  const from = await demoSource();
+  // Only what is inside the demo counts: an installed tripline lives in node_modules itself.
+  await cp(from, dir, { recursive: true, filter: (src) => !/node_modules|\.tripline|tripline\.test\./.test(relative(from, src)) });
   return dir;
 }
 

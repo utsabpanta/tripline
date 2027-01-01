@@ -18,12 +18,12 @@ import {
   type Mutant,
 } from "@tripline/mutate";
 import { loadConfig, type TriplineConfig } from "./config.js";
+import { TriplineError } from "./errors.js";
 import { changedLines, isGitRepo, listProjectFiles } from "./files.js";
 import { matchesAny } from "./glob.js";
 import { findRenamed, judgeNewTests, lostBy, type Caught } from "./judge.js";
-import { TriplineError } from "./run.js";
 import { testRunnerFor, type TestResult, type TestRun, type TestRunner } from "./test-runner.js";
-import { linkDependencies, makeTempRoot, Workspace } from "./workspace.js";
+import { addAbove, linkDependencies, makeTempRoot, Workspace } from "./workspace.js";
 
 const exec = promisify(execFile);
 
@@ -162,6 +162,7 @@ async function checkOut(root: string, commit: string, linkDirs: readonly string[
   await git(repo, ["read-tree", commit], env);
   await git(repo, ["checkout-index", "--all", "--force", `--prefix=${top}/`], env);
   const dir = join(top, prefix);
+  await addAbove(root, prefix.replace(/\/$/, ""), top);
   if (existsSync(dir)) await linkDependencies(root, dir, names(await git(root, ["ls-tree", "-r", "-z", "--name-only", commit])), linkDirs);
   return dir;
 }

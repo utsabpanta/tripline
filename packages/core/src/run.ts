@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { AgentSdkRunner, ClaudeCliRunner, type AgentRunner } from "@tripline/agent";
 import { generateMutants, isMutatableFile, parseUnifiedDiff, type LineRange, type Mutant } from "@tripline/mutate";
 import { loadConfig, testFileFor, type TriplineConfig } from "./config.js";
+import { TriplineError } from "./errors.js";
 import { runCommand } from "./exec.js";
 import { changedLines, listProjectFiles } from "./files.js";
 import { matchesAny } from "./glob.js";
@@ -45,6 +46,8 @@ export interface SurveyResult {
   killed: number;
   survived: number;
   timedOut: number;
+  /** Mutants in scope that `maxMutants` left out. */
+  skipped: number;
   outcomes: MutantOutcome[];
 }
 
@@ -89,10 +92,12 @@ export function makeRunner(config: TriplineConfig): AgentRunner {
 
 function inScope(file: string, paths: string[] | undefined): boolean {
   if (!paths || paths.length === 0) return true;
-  return paths.some((p) => {
-    const norm = p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/$/, "");
-    return norm === "" || norm === "." || file === norm || file.startsWith(`${norm}/`);
-  });
+  return paths.some((p) => p === "" || file === p || file.startsWith(`${p}/`));
+}
+
+/** A path someone typed, relative to the project with forward slashes. Empty for the project itself. */
+export function toRootPath(root: string, path: string): string {
+  return relative(root, resolve(root, path)).split(sep).join("/");
 }
 
 function score(detected: number, total: number): number {
@@ -125,6 +130,10 @@ export async function run(options: RunOptions): Promise<RunReport> {
 
   emit({ type: "phase", phase: "scan", message: "Finding source files and generating mutants" });
   const files = await listProjectFiles(root);
+  const paths = scope.paths?.map((p) => toRootPath(root, p));
+  for (const p of paths ?? []) {
+    if (p && !files.some((f) => f === p || f.startsWith(`${p}/`))) throw new TriplineError(`There's nothing to test at "${p}" in ${root}.`);
+  }
   let changed: Map<string, LineRange[]> | undefined;
   if (scope.since) changed = parseUnifiedDiff(await changedLines(root, scope.since));
 
@@ -134,7 +143,7 @@ export async function run(options: RunOptions): Promise<RunReport> {
       matchesAny(f, config.include) &&
       !matchesAny(f, config.exclude) &&
       !f.includes(".tripline.") &&
-      inScope(f, scope.paths) &&
+      inScope(f, paths) &&
       (!changed || changed.has(f)),
   );
   const sources = new Map<string, string>();
@@ -144,6 +153,7 @@ export async function run(options: RunOptions): Promise<RunReport> {
     sources.set(f, text);
     mutants.push(...generateMutants(f, text, { lines: changed?.get(f), mutators: config.mutators }));
   }
+  const inAll = mutants.length;
   if (options.maxMutants !== undefined) mutants = mutants.slice(0, options.maxMutants);
 
   const tmpRoot = await makeTempRoot();
@@ -170,6 +180,7 @@ export async function run(options: RunOptions): Promise<RunReport> {
       killed: outcomes.filter((o) => o.status === "killed").length,
       survived: survivors.length,
       timedOut: outcomes.filter((o) => o.status === "timeout").length,
+      skipped: inAll - outcomes.length,
       outcomes,
     };
     await saveSurvey(root, survey, sources);
@@ -181,6 +192,13 @@ export async function run(options: RunOptions): Promise<RunReport> {
       const byFile = new Map<string, Mutant[]>();
       for (const m of survivors) byFile.set(m.file, [...(byFile.get(m.file) ?? []), m]);
       const queue = [...byFile.entries()];
+      const takenBy = new Map<string, string>();
+      for (const file of byFile.keys()) {
+        const testFile = testFileFor(file, config.testFilePattern);
+        const other = takenBy.get(testFile);
+        if (other) throw new TriplineError(`The tests for ${other} and ${file} would both go to ${testFile}. Use {dir}, {name} and {ext} in testFilePattern to keep them apart.`);
+        takenBy.set(testFile, file);
+      }
       const workers = Math.max(1, Math.min(config.agents, queue.length));
       for (let i = 0; i < workers; i++) agentWorkspaces.push(await Workspace.create(root, files, config.linkDirs, tmpRoot));
 
@@ -208,6 +226,7 @@ export async function run(options: RunOptions): Promise<RunReport> {
                 testFileCommand: config.testFileCommand,
               },
               fileSurvivors,
+              outcomes.filter((o) => o.mutant.file === file && isDetected(o.status)).map((o) => o.mutant),
             );
             // The next file in this workspace starts from a clean copy of the project.
             await agentWorkspace.restore(testFile);
@@ -262,7 +281,7 @@ export async function run(options: RunOptions): Promise<RunReport> {
       testCommand: config.testCommand,
       testFileCommand: config.testFileCommand,
       sourceFiles: sources.size,
-      survey: { mutants: survey.mutants, killed: survey.killed, survived: survey.survived, timedOut: survey.timedOut },
+      survey: { mutants: survey.mutants, killed: survey.killed, survived: survey.survived, timedOut: survey.timedOut, skipped: survey.skipped },
       files: results,
       written,
       dryRun: !!options.dryRun,
@@ -290,9 +309,6 @@ export async function run(options: RunOptions): Promise<RunReport> {
     await rm(tmpRoot, { recursive: true, force: true });
   }
 }
-
-/** An error meant for the person running tripline, not a bug. */
-export class TriplineError extends Error {}
 
 export interface SavedSurvey {
   version: string;

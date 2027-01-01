@@ -109,10 +109,11 @@ export function summary(r: RunReport, reportPath?: string): string {
     }
     const facts: string[] = [];
     if (t.discardedWrites) facts.push(`${t.discardedWrites} write${t.discardedWrites === 1 ? "" : "s"} outside the test file discarded`);
-    if (t.agentTurns) facts.push(`${t.agentTurns} agent turns`);
+    if (t.agentTurns) facts.push(`${t.agentTurns} agent turn${t.agentTurns === 1 ? "" : "s"}`);
     facts.push(`${Math.round(r.durationMs / 1000)}s`);
     out.push("", pc.dim(facts.join(" · ")));
   }
+  if (r.survey.skipped) out.push("", pc.yellow(`Only ${t.mutants} of ${t.mutants + r.survey.skipped} mutants were tried, so the score covers those alone.`));
   if (reportPath) out.push(pc.dim(`Report: ${reportPath}`));
   return out.join("\n");
 }
