@@ -209,7 +209,7 @@ export async function initAction(flags: { cwd?: string }): Promise<number> {
     await writeFile(ignorePath, `${ignore}${ignore && !ignore.endsWith("\n") ? "\n" : ""}.tripline/\n`);
     process.stdout.write(`${pc.green("✓")} added .tripline/ to .gitignore\n`);
   }
-  process.stdout.write(`\nNext: ${pc.bold("npx tripline doctor")}, then ${pc.bold("npx tripline survey")} to see what your tests miss.\n`);
+  process.stdout.write(`\nNext: ${pc.bold("tripline doctor")}, then ${pc.bold("tripline survey")} to see what your tests miss.\n`);
   return 0;
 }
 

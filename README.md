@@ -29,7 +29,7 @@ Change `>=` to `>`, and a customer who spends exactly $50 pays $5.99 for shippin
 tripline finds the survivors, has Claude Code write tests that catch them, and then checks each test itself. A test is accepted only when it passes on your real code every time and fails when the mutant is applied. The agent's word doesn't count.
 
 ```console
-$ npx tripline demo     # offline: a scripted agent stands in for Claude
+$ tripline demo     # offline: a scripted agent stands in for Claude
 › Running the suite once unmodified: node --test "src/**/*.test.ts"
 › Mutation testing 42 mutants in 1 file
 › Asking scripted for tests that catch 27 surviving mutants
@@ -85,17 +85,28 @@ flowchart LR
 
 ## Quick start
 
+tripline isn't on npm yet, so build it once and link the command:
+
 ```sh
-npx tripline doctor            # Node, git, Claude Code, and a green test command
-npx tripline survey src/       # see which bugs your tests would miss; no agent involved
-npx tripline run src/billing   # write the missing tests
-npx tripline run --since origin/main --dry-run   # just this branch, write nothing
-npx tripline check             # judge the tests an agent wrote in this branch; no agent involved
+git clone https://github.com/utsabpanta/tripline
+cd tripline
+npm ci && npm run build
+npm link ./packages/cli
 ```
 
-> **Not on npm yet.** Until the first release, build from source: `git clone https://github.com/utsabpanta/tripline && cd tripline && npm ci && npm run build && npm link ./packages/cli`, then use `tripline` in place of `npx tripline`.
+Then, in your own project:
 
-tripline reads `tripline.config.json` or `package.json#tripline`. `npx tripline init` writes one with your test runner detected (Vitest, Jest, Mocha or `node --test`). Any runner works, as long as you tell tripline how to run the whole suite and how to run one file:
+```sh
+tripline doctor            # Node, git, Claude Code, and a green test command
+tripline survey src/       # see which bugs your tests would miss; no agent involved
+tripline run src/billing   # write the missing tests
+tripline run --since origin/main --dry-run   # just this branch, write nothing
+tripline check             # judge the tests an agent wrote in this branch; no agent involved
+```
+
+> **Don't use `npx` for it.** The name `tripline` on npm belongs to an unrelated package, and that's the one `npx` would run.
+
+tripline reads `tripline.config.json` or `package.json#tripline`. `tripline init` writes one with your test runner detected (Vitest, Jest, Mocha or `node --test`). Any runner works, as long as you tell tripline how to run the whole suite and how to run one file:
 
 ```json
 {
@@ -127,7 +138,7 @@ Skip code with `// tripline-disable-next-line`, `// tripline-disable-line` or `/
 `survey` and `run` find tests you're missing. `tripline check` looks at the tests a change adds or edits, and asks whether they're worth having. Agents like to add a new file of tests next to the one that already covers the code, write checks that can't fail, or edit an expected result until the suite is green.
 
 ```console
-$ npx tripline check
+$ tripline check
 
 5 test problems to fix
 

@@ -1,4 +1,4 @@
-// Ship the demo project inside the CLI package so `npx tripline demo` works without the repo.
+// Ship the demo project inside the CLI package so `tripline demo` works without the repo.
 import { cp, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
