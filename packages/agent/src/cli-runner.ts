@@ -26,6 +26,8 @@ interface CliResultJson {
 export function buildClaudeArgs(task: AgentTask, extraArgs: string[] = []): string[] {
   const rules = cliPermissionRules(task);
   const args = ["-p", "--output-format", "json", "--permission-mode", "default"];
+  // The agent only reads, writes one file and runs its tests. It has no use for connected services.
+  args.push("--strict-mcp-config");
   args.push("--allowedTools", ...rules.allowed);
   args.push("--disallowedTools", ...rules.disallowed);
   if (task.model) args.push("--model", task.model);

@@ -51,6 +51,7 @@ describe("claude -p arguments", () => {
   it("builds a headless call that resumes sessions", () => {
     const args = buildClaudeArgs({ ...task, model: "sonnet", resumeSessionId: "abc", systemPrompt: "be strict" });
     expect(args.slice(0, 3)).toEqual(["-p", "--output-format", "json"]);
+    expect(args).toContain("--strict-mcp-config");
     expect(args).toContain("--resume");
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("be strict");
