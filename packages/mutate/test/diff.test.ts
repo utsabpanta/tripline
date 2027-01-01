@@ -40,6 +40,11 @@ describe("parseUnifiedDiff", () => {
     expect(out.get("src/odd name.ts")).toEqual([{ start: 1, end: 1 }]);
   });
 
+  it("doesn't take changed code for a file name", () => {
+    const out = parseUnifiedDiff("diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n--- x;\n+++ count;\n+b\n@@ -9,0 +11 @@\n+c\ndiff --git a/b.js b/b.js\n+++ b/b.js\n@@ -0,0 +1 @@\n+d\n");
+    expect([...out]).toEqual([["a.js", [{ start: 1, end: 2 }, { start: 11, end: 11 }]], ["b.js", [{ start: 1, end: 1 }]]]);
+  });
+
   it("merges touching ranges", () => {
     expect(mergeRanges([{ start: 5, end: 6 }, { start: 1, end: 2 }, { start: 3, end: 3 }])).toEqual([
       { start: 1, end: 3 },
