@@ -5,4 +5,4 @@ argument-hint: "[path or --since <ref>]"
 
 Use the tripline skill to harden the tests for: $ARGUMENTS
 
-If no path is given, use `--since origin/main` so only this branch's changes are checked. Start with `npx tripline survey`, work one source file at a time, and finish each file with `npx tripline verify`. Summarize the mutation score before and after.
+If no path is given, use `--since origin/main` so only this branch's changes are checked. Start with `tripline survey`, work one source file at a time, and finish each file with `tripline verify`. Summarize the mutation score before and after.

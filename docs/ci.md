@@ -21,7 +21,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx tripline survey --since origin/${{ github.base_ref }} --min-score 70
+      # tripline isn't on npm yet. The npm package of that name is someone else's, so don't use npx here.
+      - run: |
+          git clone --depth 1 https://github.com/utsabpanta/tripline "$RUNNER_TEMP/tripline"
+          cd "$RUNNER_TEMP/tripline" && npm ci && npm run build && npm link ./packages/cli
+      - run: tripline survey --since origin/${{ github.base_ref }} --min-score 70
       - if: always()
         run: cat .tripline/report.md >> "$GITHUB_STEP_SUMMARY"
 ```
@@ -31,14 +35,14 @@ jobs:
 `tripline check` turns down new tests that add nothing and finds tests that got weaker. Use the same job as above with this step in place of `survey`:
 
 ```yaml
-      - run: npx tripline check --since origin/${{ github.base_ref }}
+      - run: tripline check --since origin/${{ github.base_ref }}
 ```
 
 It exits with 1 when tests need fixing, and with 3 when an expected result changed and a person has to say whether that was intended. To let those through with a warning, and leave the decision to the reviewer:
 
 ```yaml
       - run: |
-          npx tripline check --since origin/${{ github.base_ref }} || code=$?
+          tripline check --since origin/${{ github.base_ref }} || code=$?
           if [ "${code:-0}" = 3 ]; then echo "::warning::An expected test result changed. See the log."; exit 0; fi
           exit "${code:-0}"
 ```
@@ -76,7 +80,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm install -g @anthropic-ai/claude-code
-      - run: npx tripline run --since origin/main --dry-run
+      # tripline isn't on npm yet. The npm package of that name is someone else's, so don't use npx here.
+      - run: |
+          git clone --depth 1 https://github.com/utsabpanta/tripline "$RUNNER_TEMP/tripline"
+          cd "$RUNNER_TEMP/tripline" && npm ci && npm run build && npm link ./packages/cli
+      - run: tripline run --since origin/main --dry-run
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - if: always()
