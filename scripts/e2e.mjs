@@ -58,7 +58,7 @@ async function tryProject(name, { pkg, dev, files, tests, check }, tarballs) {
   put(dir, { ...files, "src/total.test.js": tests.weak, "package.json": JSON.stringify({ name: `shop-${name}`, ...pkg }), ".gitignore": "node_modules\n" });
   const exec = (file, args, env = {}) =>
     new Promise((done) => {
-      const child = spawn(file, args, { cwd: dir, env: { ...process.env, ...env }, shell: process.platform === "win32" });
+      const child = spawn(file, args, { cwd: dir, env: { ...process.env, NO_COLOR: "1", ...env }, shell: process.platform === "win32" });
       let output = "";
       child.stdout.on("data", (d) => (output += d));
       child.stderr.on("data", (d) => (output += d));
