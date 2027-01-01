@@ -50,6 +50,42 @@ Mutation score 36% → 93%  (15 → 39 of 42 caught)
 
 In round 1 the stand-in agent also edits `src/pricing.ts`, the way real agents sometimes "fix" code to make a test pass, and tripline throws that edit away. The three survivors it couldn't catch are listed with the agent's reasons, but they never count toward the score. `tripline demo` runs offline, with a scripted agent playing Claude's part; the mutation testing and every check in it are real. `tripline demo --live` uses Claude Code. The full report is in [docs/sample-report.md](docs/sample-report.md).
 
+## Quick start
+
+You need Node 22.18 or newer and a git repository. You need [Claude Code](https://claude.com/claude-code), signed in, only for `tripline run`.
+
+**1. Install it.** tripline isn't on npm yet, so build it once and link the command:
+
+```sh
+git clone https://github.com/utsabpanta/tripline
+cd tripline
+npm ci && npm run build
+npm link ./packages/cli
+tripline demo              # optional: 8 seconds, offline, no Claude
+```
+
+To update it later, run `git pull && npm ci && npm run build` in the same folder.
+
+> **Don't use `npx tripline`.** That name on npm belongs to an unrelated package.
+
+**2. Look at your own tests.** In your project's folder:
+
+```sh
+tripline doctor            # is everything set up, and do your tests pass?
+tripline survey src/       # which bugs would your tests miss?
+```
+
+The survey prints a score and the first few bugs. The full list is in `.tripline/report.md`.
+
+**3. Do something about it:**
+
+```sh
+tripline run src/billing   # have Claude Code write the missing tests for one folder
+tripline check             # judge the tests that you or an agent added in this branch
+```
+
+Add `--dry-run` to `run` to see the result without writing anything, or `--since origin/main` to look only at the lines your branch changed.
+
 ## Who it's for
 
 Engineers whose company gives them **Claude Code** or the **Claude Agent SDK** but no personal Anthropic API key. tripline never asks for a key. It starts the `claude` you already use, or the Agent SDK, and inherits however your company signs you in: a Claude for Work seat, SSO, Amazon Bedrock, Google Vertex AI or Microsoft Foundry. It never reads or stores credentials.
@@ -83,30 +119,9 @@ flowchart LR
 - **Equivalent mutants stay honest.** When the agent says a mutant can't be caught, the reason is shown and the mutant still counts as surviving. Meta's [ACH paper](https://arxiv.org/abs/2501.12862) measured LLM equivalence judgments at 0.79 precision raw, so tripline treats them as opinions.
 - **Nothing is written if your suite breaks.** A final full-suite run gates every write, and a red suite at the start stops the run before it begins.
 
-## Quick start
+## Settings
 
-tripline isn't on npm yet, so build it once and link the command:
-
-```sh
-git clone https://github.com/utsabpanta/tripline
-cd tripline
-npm ci && npm run build
-npm link ./packages/cli
-```
-
-Then, in your own project:
-
-```sh
-tripline doctor            # Node, git, Claude Code, and a green test command
-tripline survey src/       # see which bugs your tests would miss; no agent involved
-tripline run src/billing   # write the missing tests
-tripline run --since origin/main --dry-run   # just this branch, write nothing
-tripline check             # judge the tests an agent wrote in this branch; no agent involved
-```
-
-> **Don't use `npx` for it.** The name `tripline` on npm belongs to an unrelated package, and that's the one `npx` would run.
-
-tripline reads `tripline.config.json` or `package.json#tripline`. `tripline init` writes one with your test runner detected (Vitest, Jest, Mocha or `node --test`). Any runner works, as long as you tell tripline how to run the whole suite and how to run one file:
+Most projects need none. tripline reads `tripline.config.json` or `package.json#tripline`. `tripline init` writes one with your test runner detected (Vitest, Jest, Mocha or `node --test`). Any runner works, as long as you tell tripline how to run the whole suite and how to run one file:
 
 ```json
 {
@@ -127,7 +142,7 @@ tripline reads `tripline.config.json` or `package.json#tripline`. `tripline init
 | `concurrency` | half your cores, up to 4 | Parallel test workspaces. |
 | `agents` | `2` | Source files hardened at once, each in its own Claude session. |
 | `maxMutantsPerPrompt` | `15` | Survivors shown to the agent per round. |
-| `mutators` | all | Limit to some mutators, e.g. `["EqualityOperator"]`. |
+| `mutators` | the usual 13, or all 16 for `check` | Use only some mutators, e.g. `["EqualityOperator"]`. |
 | `agent.runner` | `claude-cli` | `claude-cli` or `agent-sdk` (install `@anthropic-ai/claude-agent-sdk`). |
 | `agent.model` | your Claude Code default | Model passed to Claude Code. |
 
@@ -181,7 +196,7 @@ It compares with `origin/main` unless you say `--since`, and includes uncommitte
 
 ## Use it inside Claude Code
 
-If you'd rather write the tests in your interactive session, install the plugin. Claude then runs `tripline survey`, writes the tests, and proves each one with `tripline verify`.
+If you'd rather write the tests in your interactive session, install the plugin. It uses the `tripline` command, so do step 1 of the [quick start](#quick-start) first. Claude then runs `tripline survey`, writes the tests, and proves each one with `tripline verify`.
 
 ```
 /plugin marketplace add utsabpanta/tripline
@@ -193,7 +208,7 @@ If you'd rather write the tests in your interactive session, install the plugin.
 
 ## In CI
 
-`tripline survey --since origin/main --min-score 70` gates pull requests on how well the changed lines are tested, and needs no Claude access at all. To have Claude write the missing tests in CI, see [docs/ci.md](docs/ci.md) for setups with a Claude for Work token, Bedrock, Vertex or Foundry.
+`tripline survey --since origin/main --min-score 70` gates pull requests on how well the changed lines are tested, and needs no Claude access at all. `tripline check` does the same for the tests in a pull request. To have Claude write the missing tests in CI, you need a Claude for Work token, Bedrock, Vertex or Foundry. All three setups are in [docs/ci.md](docs/ci.md).
 
 ## How it compares
 
@@ -221,9 +236,9 @@ tripline puts that loop on your own machine and your own Claude Code login.
 
 **How long does it take?** About as long as your tests take, multiplied by the number of mutants, divided by `concurrency`, plus agent time. The demo takes about 8 seconds. Scope by path or `--since` on large codebases.
 
-**Which languages?** JavaScript and TypeScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), with any test runner.
+**Which languages?** JavaScript and TypeScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), with any test runner. `tripline check` needs Vitest or `node --test`.
 
-**Monorepos?** Yes. Point `testCommand` at the package or the whole workspace; `node_modules` is linked next to every `package.json`.
+**Monorepos?** Mostly. Run it from the top folder and name the package, like `tripline survey packages/billing`. Run inside a package, it can't find dependencies that npm installed at the top. When one package imports another by name, its tests load the real code and not the mutant, so bugs that only those tests would catch are listed as missed.
 
 **Does it edit my existing tests?** No. It only adds `*.tripline.test.*` files. Rename or merge them as you like.
 
