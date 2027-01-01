@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run } from "@tripline/core";
+import { run, type CheckReport } from "@tripline/core";
 import { describe, expect, it, vi } from "vitest";
+import { checkExitCode, checkSummary } from "../src/check-format.js";
 import { initAction } from "../src/commands.js";
 import { checkDemo, copyDemo, demoRunner } from "../src/demo.js";
 import { summary } from "../src/format.js";
@@ -22,6 +23,42 @@ describe("demo", () => {
     expect(text).toContain("equivalent, says the agent");
     expect(await readFile(join(root, "src/pricing.ts"), "utf8")).not.toContain("amount > FREE_SHIPPING_THRESHOLD");
   }, 120_000);
+});
+
+describe("check summary", () => {
+  const base: CheckReport = { base: "abc", findings: [], earned: [], undecided: [], updated: [], uncaught: [], newTests: 0, changedTestFiles: 1, mutants: { tried: 9, skipped: 0, timedOut: 0 } };
+  const test = (name: string, line?: number) => ({ file: "src/a.test.ts", name, line });
+
+  it("tells the agent what to do, and keeps a person's decisions apart", () => {
+    const report: CheckReport = {
+      ...base,
+      newTests: 1,
+      findings: [
+        { for: "agent", kind: "already-covered", test: test("2 days", 30), by: [test("by the day", 7)] },
+        { for: "person", kind: "expectation-changed", test: test("overnight", 15), message: "2 !== 1", removed: false },
+      ],
+    };
+    const text = plain(checkSummary(report));
+    expect(text).toContain("1 test problem to fix");
+    expect(text).toContain('put that case in "by the day" (src/a.test.ts:7)');
+    expect(text.indexOf("For a person to decide")).toBeGreaterThan(text.indexOf("2 days"));
+    expect(text).toContain("2 !== 1");
+  });
+
+  it("gives CI a different exit code for each", () => {
+    const person = { for: "person", kind: "not-judged", test: test("x"), removed: false } as const;
+    const agent = { for: "agent", kind: "proves-nothing", test: test("y"), passedBefore: true } as const;
+    expect(checkExitCode(base)).toBe(0);
+    expect(checkExitCode({ ...base, findings: [person] })).toBe(3);
+    expect(checkExitCode({ ...base, findings: [person, agent] })).toBe(1);
+  });
+
+  it("never calls a change good when it judged nothing or couldn't finish", () => {
+    expect(plain(checkSummary({ ...base, changedTestFiles: 0 }))).toContain("No tests changed");
+    const partial = plain(checkSummary({ ...base, newTests: 1, undecided: [{ test: test("x"), because: "mutants-skipped" }], mutants: { tried: 9, skipped: 4, timedOut: 0 } }));
+    expect(partial).not.toContain("earn their place");
+    expect(partial).toContain("Only 9 of 13 mutants were tried");
+  });
 });
 
 describe("init", () => {

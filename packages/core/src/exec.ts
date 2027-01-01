@@ -10,6 +10,10 @@ export interface CommandResult {
 
 const KEEP = 6000;
 
+// Commands run in their own process group, so they would outlive tripline if it is stopped halfway.
+const running = new Set<() => void>();
+process.on("exit", () => running.forEach((kill) => kill()));
+
 /** Run a shell command in `cwd`, killing its whole process group if it runs past the timeout. */
 export function runCommand(command: string, cwd: string, timeoutMs: number, env: NodeJS.ProcessEnv = {}): Promise<CommandResult> {
   const started = Date.now();
@@ -37,15 +41,18 @@ export function runCommand(command: string, cwd: string, timeoutMs: number, env:
         // already gone
       }
     };
+    running.add(kill);
     const timer = setTimeout(() => {
       timedOut = true;
       kill();
     }, timeoutMs);
     child.on("error", (err) => {
+      running.delete(kill);
       clearTimeout(timer);
       resolve({ exitCode: 127, timedOut: false, durationMs: Date.now() - started, output: err.message });
     });
     child.on("close", (code) => {
+      running.delete(kill);
       clearTimeout(timer);
       resolve({ exitCode: code, timedOut, durationMs: Date.now() - started, output: output.slice(-KEEP) });
     });

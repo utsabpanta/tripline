@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import ts from "typescript";
-import { ALL_MUTATORS, type LineRange, type Mutant, type MutatorName } from "./types.js";
+import { DEFAULT_MUTATORS, type LineRange, type Mutant, type MutatorName } from "./types.js";
 
 export interface GenerateOptions {
   /** Only keep mutants that touch one of these line ranges (e.g. lines changed in a diff). */
   lines?: LineRange[];
-  /** Which mutators to run. Defaults to all of them. */
+  /** Which mutators to run. Defaults to {@link DEFAULT_MUTATORS}. */
   mutators?: readonly MutatorName[];
 }
 
@@ -108,6 +108,12 @@ function isConsoleCall(node: ts.Node): boolean {
   );
 }
 
+/** A call made for what it does or returns, with or without `await`. `super()` can't be left out. */
+function isRemovableCall(node: ts.Expression): boolean {
+  if (ts.isAwaitExpression(node) || ts.isVoidExpression(node)) return isRemovableCall(node.expression);
+  return ts.isCallExpression(node) && node.expression.kind !== ts.SyntaxKind.SuperKeyword && !isConsoleCall(node);
+}
+
 function isLiteralBoolean(node: ts.Expression): boolean {
   return node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword;
 }
@@ -115,7 +121,9 @@ function isLiteralBoolean(node: ts.Expression): boolean {
 function disabledLines(source: string): { file: boolean; lines: Set<number> } {
   const lines = new Set<number>();
   let file = false;
-  source.split("\n").forEach((text, i) => {
+  source.split("\n").forEach((line, i) => {
+    // Only in a comment. Code that handles the directive names it too.
+    const text = /(?:\/\/|\/\*).*/.exec(line)?.[0] ?? "";
     if (/tripline-disable-file/.test(text)) file = true;
     if (/tripline-disable-next-line/.test(text)) lines.add(i + 2);
     if (/tripline-disable-line/.test(text)) lines.add(i + 1);
@@ -123,12 +131,18 @@ function disabledLines(source: string): { file: boolean; lines: Set<number> } {
   return { file, lines };
 }
 
+/** Whether any of the file is kept out of mutation with a `tripline-disable` comment. */
+export function hasDisabledCode(source: string): boolean {
+  const { file, lines } = disabledLines(source);
+  return file || lines.size > 0;
+}
+
 /**
  * Parse a TypeScript or JavaScript file and return every mutant the built-in mutators
  * produce for it, sorted by position.
  */
 export function generateMutants(file: string, source: string, options: GenerateOptions = {}): Mutant[] {
-  const enabled = new Set(options.mutators ?? ALL_MUTATORS);
+  const enabled = new Set(options.mutators ?? DEFAULT_MUTATORS);
   const disabled = disabledLines(source);
   if (disabled.file) return [];
 
@@ -207,6 +221,11 @@ export function generateMutants(file: string, source: string, options: GenerateO
         const quote = source[start] ?? '"';
         add("StringLiteral", start, node.end, node.text.length > 0 ? `${quote}${quote}` : `${quote}__tripline__${quote}`);
       }
+    } else if (ts.isNumericLiteral(node) && /^[\d_]+$/.test(node.getText(sf))) {
+      add("NumericLiteral", node.getStart(sf), node.end, String(Number(node.text) + 1));
+    } else if (ts.isTemplateSpan(node) && !consoleHere) {
+      // One value goes missing from the text, as when a cache key forgets a part.
+      add("TemplateLiteral", node.pos - 2, source.indexOf("}", node.expression.end) + 1, "");
     } else if (ts.isArrayLiteralExpression(node) && node.elements.length > 0) {
       add("ArrayDeclaration", node.getStart(sf), node.end, "[]");
     } else if (ts.isObjectLiteralExpression(node) && node.properties.length > 0) {
@@ -232,6 +251,13 @@ export function generateMutants(file: string, source: string, options: GenerateO
         ts.isConstructorDeclaration(node.parent))
     ) {
       add("BlockStatement", node.getStart(sf), node.end, "{}");
+    }
+
+    // Something that should happen doesn't. These nodes can also be mutated in the ways above.
+    if (ts.isExpressionStatement(node) && isRemovableCall(node.expression)) {
+      add("CallRemoval", node.getStart(sf), node.end, ";");
+    } else if (ts.isArrowFunction(node) && !ts.isBlock(node.body) && isRemovableCall(node.body)) {
+      add("CallRemoval", node.body.getStart(sf), node.body.end, "undefined");
     }
 
     ts.forEachChild(node, (child) => visit(child, consoleHere));

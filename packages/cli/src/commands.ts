@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
+  check,
   detectTestCommands,
   isGitRepo,
   loadConfig,
@@ -16,6 +17,7 @@ import {
   type TriplineConfig,
 } from "@tripline/core";
 import pc from "picocolors";
+import { checkExitCode, checkSummary } from "./check-format.js";
 import { checkDemo, copyDemo, demoRunner } from "./demo.js";
 import { progressPrinter, summary } from "./format.js";
 
@@ -97,6 +99,20 @@ async function execute(paths: string[], flags: RunFlags, surveyOnly: boolean): P
 
 export const runCommandAction = (paths: string[], flags: RunFlags) => execute(paths, flags, false);
 export const surveyCommandAction = (paths: string[], flags: RunFlags) => execute(paths, flags, true);
+
+export async function checkCommandAction(flags: Pick<RunFlags, "since" | "maxMutants" | "concurrency" | "cwd" | "json">): Promise<number> {
+  const printer = progressPrinter();
+  const report = await check({
+    root: resolve(flags.cwd ?? "."),
+    since: flags.since,
+    config: overrides(flags),
+    maxMutants: int(flags.maxMutants, "max-mutants"),
+    onEvent: flags.json ? undefined : (e) => printer.event(e),
+  });
+  printer.done();
+  process.stdout.write(`${flags.json ? JSON.stringify(report, null, 2) : checkSummary(report)}\n`);
+  return checkExitCode(report);
+}
 
 export async function verifyCommandAction(testFile: string, flags: { source?: string; cwd?: string; json?: boolean }): Promise<number> {
   const root = resolve(flags.cwd ?? ".");

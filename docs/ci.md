@@ -1,6 +1,6 @@
 # tripline in CI
 
-There are two ways to use tripline in CI. The first needs no Claude access at all.
+There are three ways to use tripline in CI. The first two need no Claude access at all.
 
 ## 1. Gate pull requests on the mutation score (no agent)
 
@@ -26,7 +26,24 @@ jobs:
         run: cat .tripline/report.md >> "$GITHUB_STEP_SUMMARY"
 ```
 
-## 2. Have Claude Code write the missing tests
+## 2. Judge the tests in a pull request (no agent)
+
+`tripline check` turns down new tests that add nothing and finds tests that got weaker. Use the same job as above with this step in place of `survey`:
+
+```yaml
+      - run: npx tripline check --since origin/${{ github.base_ref }}
+```
+
+It exits with 1 when tests need fixing, and with 3 when an expected result changed and a person has to say whether that was intended. To let those through with a warning, and leave the decision to the reviewer:
+
+```yaml
+      - run: |
+          npx tripline check --since origin/${{ github.base_ref }} || code=$?
+          if [ "${code:-0}" = 3 ]; then echo "::warning::An expected test result changed. See the log."; exit 0; fi
+          exit "${code:-0}"
+```
+
+## 3. Have Claude Code write the missing tests
 
 `tripline run` calls Claude Code, so the runner needs Claude Code installed and signed in the way your company allows for automation. tripline never reads or stores credentials; it starts `claude` (or the Agent SDK) and inherits its login.
 

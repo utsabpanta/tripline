@@ -1,4 +1,5 @@
 export { run, makeRunner, TriplineError, VERSION, type RunOptions, type RunReport, type RunEvent, type Scope, type SavedSurvey } from "./run.js";
+export { check, type CheckOptions, type CheckEvent, type CheckReport, type CheckFinding, type EarnedTest, type UndecidedTest, type TestRef } from "./check.js";
 export { verifyTestFile, type VerifyResult } from "./verify.js";
 export { hardenFile, commandPrefixes, type FileResult, type AttemptRecord } from "./harden.js";
 export { loadConfig, detectTestCommands, testFileFor, DEFAULT_EXCLUDE, type TriplineConfig, type AgentConfig, type RunnerName } from "./config.js";

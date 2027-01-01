@@ -1,4 +1,5 @@
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 
@@ -14,6 +15,24 @@ async function exists(p: string): Promise<boolean> {
 /** Tool state and test-run artifacts that are not project code. */
 const IGNORED_ARTIFACTS = [".claude/", ".tripline/", "coverage/", ".vitest/", ".nyc_output/", "node_modules/"];
 const isArtifact = (rel: string) => IGNORED_ARTIFACTS.some((prefix) => rel.startsWith(prefix) || rel.includes(`/${prefix}`));
+
+/** Link dependency folders at the root and next to every package.json (monorepo packages). Returns the links made. */
+export async function linkDependencies(root: string, dir: string, files: readonly string[], linkDirs: readonly string[]): Promise<string[]> {
+  const packageDirs = new Set([".", ...files.filter((f) => f.endsWith("package.json")).map((f) => dirname(f))]);
+  const links: string[] = [];
+  for (const pkgDir of packageDirs) {
+    for (const name of linkDirs) {
+      const rel = pkgDir === "." ? name : `${pkgDir}/${name}`;
+      const src = join(root, rel);
+      if ((await exists(src)) && !(await exists(join(dir, rel)))) {
+        await mkdir(dirname(join(dir, rel)), { recursive: true });
+        await symlink(src, join(dir, rel), "junction");
+        links.push(rel);
+      }
+    }
+  }
+  return links;
+}
 
 /**
  * A throwaway copy of the project. Source files are copied; dependency folders such as
@@ -34,24 +53,16 @@ export class Workspace {
     const dir = await mkdtemp(join(parent, "ws-"));
     for (const f of files) {
       const dest = join(dir, f);
+      const source = join(root, f);
+      const isLink = (await lstat(source)).isSymbolicLink();
+      const target = await stat(source).catch(() => undefined);
+      if (!isLink && target?.isDirectory()) continue; // a submodule
       await mkdir(dirname(dest), { recursive: true });
-      await copyFile(join(root, f), dest);
+      // A link to a file is copied as a file: a mutant written through the link would land in the real project.
+      if (isLink && !target?.isFile()) await symlink(await readlink(source), dest);
+      else await copyFile(source, dest);
     }
-    // Link dependency folders at the root and next to every package.json (monorepo packages).
-    const packageDirs = new Set([".", ...files.filter((f) => f.endsWith("package.json")).map((f) => dirname(f))]);
-    const links: string[] = [];
-    for (const pkgDir of packageDirs) {
-      for (const name of linkDirs) {
-        const rel = pkgDir === "." ? name : `${pkgDir}/${name}`;
-        const src = join(root, rel);
-        if ((await exists(src)) && !(await exists(join(dir, rel)))) {
-          await mkdir(dirname(join(dir, rel)), { recursive: true });
-          await symlink(src, join(dir, rel), "junction");
-          links.push(rel);
-        }
-      }
-    }
-    return new Workspace(dir, root, files, links);
+    return new Workspace(dir, root, files, await linkDependencies(root, dir, files, linkDirs));
   }
 
   path(rel: string): string {
@@ -62,7 +73,7 @@ export class Workspace {
     return readFile(this.path(rel), "utf8");
   }
 
-  async write(rel: string, content: string): Promise<void> {
+  async write(rel: string, content: string | Uint8Array): Promise<void> {
     await mkdir(dirname(this.path(rel)), { recursive: true });
     await writeFile(this.path(rel), content);
   }
@@ -158,6 +169,12 @@ export class WorkspacePool {
   }
 }
 
+// Runs remove their own folder. This is for the ones that are stopped halfway.
+const tempRoots = new Set<string>();
+process.on("exit", () => tempRoots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
 export async function makeTempRoot(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "tripline-"));
+  const dir = await mkdtemp(join(tmpdir(), "tripline-"));
+  tempRoots.add(dir);
+  return dir;
 }

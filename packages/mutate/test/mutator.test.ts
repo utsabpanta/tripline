@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMutant, describeMutant, generateMutants, isMutatableFile, mutantDiff } from "../src/index.js";
+import { ALL_MUTATORS, applyMutant, describeMutant, generateMutants, hasDisabledCode, isMutatableFile, mutantDiff, type MutatorName } from "../src/index.js";
 
 const kinds = (src: string, file = "a.ts") => generateMutants(file, src).map((m) => `${m.mutator}:${m.original}->${m.replacement}`);
 
@@ -73,6 +73,9 @@ describe("generateMutants", () => {
     expect(lines).not.toContain(2);
     expect(lines).toContain(3);
     expect(generateMutants("a.ts", "// tripline-disable-file\nconst a = b > 1;\n")).toEqual([]);
+    // Naming it in code isn't using it.
+    expect(generateMutants("a.ts", 'const off = text === "tripline-disable-file";\n').length).toBeGreaterThan(0);
+    expect(["// tripline-disable-file", "x(); // tripline-disable-line", "x();"].map(hasDisabledCode)).toEqual([true, true, false]);
   });
 
   it("filters to changed lines, counting a function body only when its inside changed", () => {
@@ -82,6 +85,30 @@ describe("generateMutants", () => {
     expect(onLine2.every((m) => m.line <= 2)).toBe(true);
     const onLine4 = generateMutants("a.ts", src, { lines: [{ start: 4, end: 4 }] });
     expect(onLine4.map((m) => m.original)).toEqual(["+"]);
+  });
+
+  it("keeps the mutators that only check needs out of the default score", () => {
+    const src = "const MAX = 3;\nconst key = `${user}:${page}`;\nsave(key);\n";
+    expect(generateMutants("a.ts", src)).toEqual([]);
+    expect(generateMutants("a.ts", src, { mutators: ALL_MUTATORS }).length).toBe(4);
+  });
+
+  const broken = (src: string, mutator: MutatorName) => generateMutants("a.ts", src, { mutators: [mutator] }).map((m) => applyMutant(src, m));
+
+  it("moves whole numbers by one and leaves other numbers alone", () => {
+    expect(broken("const MAX = 1_000;", "NumericLiteral")).toEqual(["const MAX = 1001;"]);
+    expect(broken("const a = 0.5, b = 0xff, c = 1e3;", "NumericLiteral")).toEqual([]);
+  });
+
+  it("takes one value at a time out of a template", () => {
+    expect(broken("const k = `${ user.id }:${f({ a: 1 })}`;", "TemplateLiteral")).toEqual(["const k = `:${f({ a: 1 })}`;", "const k = `${ user.id }:`;"]);
+    expect(broken("console.log(`${a}`);", "TemplateLiteral")).toEqual([]);
+  });
+
+  it("leaves out calls made for their effect, but not super() or logging", () => {
+    expect(broken("async function f() { await save(x); console.log(1); }", "CallRemoval")).toEqual(["async function f() { ; console.log(1); }"]);
+    expect(broken("p.finally(() => map.delete(k));", "CallRemoval")).toEqual([";", "p.finally(() => undefined);"]);
+    expect(broken("class B extends A { constructor() { super(); } }", "CallRemoval")).toEqual([]);
   });
 
   it("restricts mutators when asked", () => {
@@ -99,8 +126,21 @@ describe("generateMutants", () => {
   });
 
   it("parses TSX and JSX", () => {
-    expect(generateMutants("a.tsx", "export const C = ({ n }: { n: number }) => <b>{n > 1 ? 'a' : 'b'}</b>;\n").length).toBeGreaterThan(0);
-    expect(generateMutants("a.jsx", "export const C = ({ n }) => <b>{n > 1 && 'a'}</b>;\n").length).toBeGreaterThan(0);
+    // The text inside a tag must stay text. Read as plain TypeScript, `<b>` is a type assertion and `it's` opens a string.
+    expect(kinds("export const C = ({ n }: { n: number }) => <b title={n > 1 ? 'a' : 'b'}>it's 1 + 1</b>;\n", "a.tsx")).toEqual([
+      "ConditionalExpression:n > 1->false",
+      "ConditionalExpression:n > 1->true",
+      "EqualityOperator:>-><=",
+      "EqualityOperator:>->>=",
+      "StringLiteral:'a'->''",
+      "StringLiteral:'b'->''",
+    ]);
+    expect(kinds("export const C = ({ n }) => <b>{n > 1 && 'a'} it's 1 + 1</b>;\n", "a.jsx")).toEqual([
+      "EqualityOperator:>-><=",
+      "EqualityOperator:>->>=",
+      "LogicalOperator:&&->||",
+      "StringLiteral:'a'->''",
+    ]);
   });
 });
 

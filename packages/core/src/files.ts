@@ -47,7 +47,7 @@ export async function changedLines(root: string, base: string): Promise<string> 
   } catch {
     // base may not share history with HEAD (or HEAD may not exist yet); diff against it directly
   }
-  const { stdout: tracked } = await exec("git", ["diff", "--unified=0", "--no-color", "--no-ext-diff", ref, "--"], {
+  const { stdout: tracked } = await exec("git", ["diff", "--relative", "--unified=0", "--no-color", "--no-ext-diff", ref, "--"], {
     cwd: root,
     maxBuffer: 256 * 1024 * 1024,
   });
